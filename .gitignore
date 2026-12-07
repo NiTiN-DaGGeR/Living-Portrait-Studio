@@ -1,0 +1,4 @@
+# Preview images produced by the generator (optional)
+tools/previews/
+__pycache__/
+*.pyc
