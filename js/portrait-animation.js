@@ -63,6 +63,18 @@
     PALETTE[i] = `rgb(${r},${g},${b})`;
   }
 
+  // Natural-colour helpers. Colours are packed as one 24-bit int: (red << 16) | (green << 8) | blue.
+  function packScaled(packed, k) {
+    const r = Math.min(255, Math.round(((packed >> 16) & 255) * k));
+    const g = Math.min(255, Math.round(((packed >> 8) & 255) * k));
+    const b = Math.min(255, Math.round((packed & 255) * k));
+    return (r << 16) | (g << 8) | b;
+  }
+  function greyPacked(v) { return clamp(Math.round(v), 0, 255) * 65793; }
+  function rgbString(packed) {
+    return 'rgb(' + ((packed >> 16) & 255) + ',' + ((packed >> 8) & 255) + ',' + (packed & 255) + ')';
+  }
+
   // Deterministic pseudo-random helper
   function hash01(n) {
     const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -92,6 +104,7 @@
   const baseX       = new Float32Array(N);
   const baseY       = new Float32Array(N);
   const baseIdx     = new Uint8Array(N);
+  const cellCol    = new Uint32Array(N); // natural colour per cell (packed RGB)
   const baseLum     = new Uint8Array(N);
   const regionArr   = new Uint8Array(N);
   const hairWeight  = new Float32Array(N);
@@ -139,6 +152,10 @@
     baseY[i]      = (row + 0.5) * CELL_H;
     baseIdx[i]    = idx;
     baseLum[i]    = lum;
+    // Natural colour from the photo. Old data without colour falls back to grey.
+    cellCol[i] = cell.length >= 13
+      ? ((cell[10] & 255) << 16) | ((cell[11] & 255) << 8) | (cell[12] & 255)
+      : greyPacked(lum);
     regionArr[i]  = reg;
     hairWeight[i] = hw;
     hairStrand[i] = hs;
@@ -178,6 +195,7 @@
   const bucketChar = Array.from({ length: BUCKETS }, () => new Uint8Array(N));
   const bucketX    = Array.from({ length: BUCKETS }, () => new Float32Array(N));
   const bucketY    = Array.from({ length: BUCKETS }, () => new Float32Array(N));
+  const bucketCol  = Array.from({ length: BUCKETS }, () => new Uint32Array(N));
   const bucketCnt  = new Int32Array(BUCKETS);
 
   // Pre-allocated glow pass buffer (only brightest highlights + eye shimmer)
@@ -931,6 +949,7 @@
       const bIdx = clamp(Math.floor(((lum - 16) / 239) * (BUCKETS - 1)), 0, BUCKETS - 1);
       const pos = bucketCnt[bIdx]++;
       bucketChar[bIdx][pos] = charIdx;
+      bucketCol[bIdx][pos] = packScaled(cellCol[i], clamp(lum / 170, 0.3, 1.3));
       bucketX[bIdx][pos] = sx;
       bucketY[bIdx][pos] = sy;
 
@@ -969,6 +988,7 @@
         const bIdx = clamp(Math.floor(((lum - 16) / 239) * (BUCKETS - 1)), 0, BUCKETS - 1);
         const pos = bucketCnt[bIdx]++;
         bucketChar[bIdx][pos] = p.glyphIdx;
+        bucketCol[bIdx][pos] = greyPacked(lum);
         bucketX[bIdx][pos] = sx;
         bucketY[bIdx][pos] = sy;
       }
@@ -1007,6 +1027,7 @@
         const bIdx = clamp(Math.floor(((lum - 16) / 239) * (BUCKETS - 1)), 0, BUCKETS - 1);
         const pos = bucketCnt[bIdx]++;
         bucketChar[bIdx][pos] = sp.glyphIdx;
+        bucketCol[bIdx][pos] = greyPacked(lum);
         bucketX[bIdx][pos] = sx;
         bucketY[bIdx][pos] = sy;
       }
@@ -1028,11 +1049,12 @@
     for (let b = 0; b < BUCKETS; b++) {
       const cnt = bucketCnt[b];
       if (cnt === 0) continue;
-      ctx.fillStyle = PALETTE[b];
       const chars = bucketChar[b];
       const xs = bucketX[b];
       const ys = bucketY[b];
+      const cols = bucketCol[b];
       for (let j = 0; j < cnt; j++) {
+        ctx.fillStyle = rgbString(cols[j]);
         ctx.fillText(RAMP[chars[j]], xs[j], ys[j]);
       }
     }

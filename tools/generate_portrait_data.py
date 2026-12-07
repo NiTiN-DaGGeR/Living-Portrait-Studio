@@ -142,6 +142,7 @@ def eye_local_coords(x, y, eye):
 # ---- Load the picture, cropped to the 16:9 frame used by the animation ----
 src_rgb = ImageOps.fit(Image.open(IMG_PATH).convert('RGB'), (W, H))
 img = src_rgb.convert('L')
+rgb_arr = np.array(src_rgb, dtype=float)  # full-colour pixels for natural cell colour
 smooth = img.filter(ImageFilter.GaussianBlur(radius=1.7))
 raw_arr = np.array(img, dtype=float)
 sm_arr = np.array(smooth, dtype=float)
@@ -273,7 +274,10 @@ for r in range(ROWS):
             u_int = extra.get('edge', 0)
             v_int = 0
 
-        cells.append([c, r, idx, lum, region, int(round(hw * 100)), hs, hz, u_int, v_int])
+        # Average photo colour of this cell (R, G, B) for natural colour rendering
+        cell_rgb = rgb_arr[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
+        cells.append([c, r, idx, lum, region, int(round(hw * 100)), hs, hz, u_int, v_int,
+                      int(cell_rgb[0]), int(cell_rgb[1]), int(cell_rgb[2])])
         region_counts[region] += 1
 
         if idx > 0:
